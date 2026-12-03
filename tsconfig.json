@@ -14,5 +14,5 @@
     "noEmit": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "cli", "supabase/functions/_shared"], "exclude": ["src/*.old"]
+  "include": ["src", "cli", "tools", "supabase/functions/_shared"], "exclude": ["src/*.old"]
 }

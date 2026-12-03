@@ -90,3 +90,40 @@ npm run build
 | `cli/` | Command line tool, which shares `src/core` |
 | `supabase/` | Leaderboard database schema, scoring function and shared scoring rules |
 | `tests/` | Vitest suite |
+
+## Developer tools
+
+Developer tools live under `tools/` and are available through `npm run tools -- --help`.
+
+### Change review
+
+Open **Tools** in the web app or visit `/#tools/review`. Paste a GitHub pull
+request URL to review its merge base against its head, or enter a repository
+and two branches, tags, or commit SHAs. The report can be downloaded as JSON.
+GitHub source is analyzed in the browser. For a private repository, use a
+GitHub token with read access in Settings. For comparisons exceeding the
+browser’s source limits, use the CLI on a local checkout.
+
+Review staged, unstaged, and new non-ignored files against `HEAD`, or supply two
+Git refs to review a committed change. For a pull request, use the merge base as
+`--base` if you want to exclude changes made independently on the target branch.
+
+```bash
+npm run tools -- review
+npm run --silent tools -- review --base "$(git merge-base origin/main HEAD)" --head HEAD --json
+```
+
+Pass `--cwd <path>` to review another local checkout. The report groups
+TypeScript and JavaScript edits by declaration, shows the changed code, and
+flags likely compatibility regressions such as a removed export or an added
+required parameter. It traces dependent modules through relative imports,
+re-exports, and literal `require()` and `import()` calls in both snapshots.
+It also lists declarations that reference imported names where those names can
+be traced syntactically.
+
+The test recommendation uses traced dependencies and conventional test paths.
+It recommends the full suite for unsupported file changes, removed tests, or
+source changes with no traced tests. The tool reports tests without executing
+them. Its static analysis can miss behavior changes, path aliases, computed
+imports, and runtime dependencies. Treat the report as review evidence and use
+the repository's type checker and test runner for verification.

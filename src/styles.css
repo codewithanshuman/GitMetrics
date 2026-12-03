@@ -710,3 +710,17 @@ code{font:12.5px var(--mono);background:var(--hover);padding:0 3px}
   .podium{gap:6px}.step img{width:44px;height:44px}
 }
 @media (max-width:1100px){.wide-md{grid-column:span 12}}
+
+.review-form, .review-results .card { padding: 1rem; }
+.review-form, .review-form label, .review-results { display: grid; gap: .75rem; }
+.review-form input { min-width: 0; width: 100%; padding: .6rem; }
+.review-refs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.review-actions { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; }
+.review-result-head { margin-top: 1rem; }
+.review-results details { padding: .5rem 0; overflow-wrap: anywhere; }
+.review-results summary { cursor: pointer; }
+.review-symbol { margin: .75rem 0; }
+.review-symbol pre { overflow: auto; max-height: 20rem; margin: .25rem 0; padding: .5rem; }
+@media (max-width: 600px) {
+  .review-refs { grid-template-columns: 1fr; }
+}

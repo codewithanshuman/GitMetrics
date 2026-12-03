@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "cli": "tsx cli/tally-cli.ts"
+    "cli": "tsx cli/tally-cli.ts",
+    "tools": "tsx tools/cli.ts"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",
