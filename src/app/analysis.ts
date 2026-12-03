@@ -64,12 +64,14 @@ export function parseRepo(v: string): RepoSpec | null {
 
 export type Route =
   | { kind: "home" } | { kind: "repo"; spec: RepoSpec; tab: string } | { kind: "vs"; list: string[] } | { kind: "user"; user: string }
-  | { kind: "pr"; o: string; n: string; num: string } | { kind: "tools"; tool?: Exclude<ToolId, "review"> } | { kind: "review"; repository?: string } | { kind: "local" } | { kind: "arena" } | { kind: "player"; login: string };
+  | { kind: "pr"; o: string; n: string; num: string } | { kind: "utility"; id: string } | { kind: "tools"; tool?: Exclude<ToolId, "review"> } | { kind: "review"; repository?: string } | { kind: "local" } | { kind: "arena" } | { kind: "player"; login: string };
 
 export function readHash(): Route {
   let h: string;
   try { h = decodeURIComponent(location.hash.slice(1)); } catch { return { kind: "home" }; }
   if (!h) return { kind: "home" };
+  const utility = /^tools\/util\/([a-z0-9-]+)$/.exec(h);
+  if (utility) return { kind: "utility", id: utility[1] };
   if (h === "tools/review") return { kind: "review" };
   const reviewPull = /^tools\/review\/([^/]+)\/([^/]+)\/([1-9]\d*)$/.exec(h);
   if (reviewPull) return { kind: "review", repository: `https://github.com/${reviewPull[1]}/${reviewPull[2]}/pull/${reviewPull[3]}` };

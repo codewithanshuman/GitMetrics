@@ -20,6 +20,7 @@ import { leaveBoard, playerById, signIn, signOut, supabase, syncScore, type Play
 import { PixelIcon } from "../ui/parts";
 
 const ToolsPage = lazy(() => import("../pages/ToolsPage").then(module => ({ default: module.ToolsPage })));
+const UtilityPage = lazy(() => import("../pages/Toolbox").then(module => ({ default: module.UtilityPage })));
 const ReviewPage = lazy(() => import("../pages/ReviewPage").then(module => ({ default: module.ReviewPage })));
 
 export interface Auth { configured: boolean; session: Session | null; me: PlayerRow | null; syncing: boolean; error: string; signIn: () => void; signOut: () => void; sync: (force?: boolean) => void; leave: () => void }
@@ -155,13 +156,14 @@ export function App() {
     auth, token: apiToken, vendor, go, home, openSettings: () => setSettings(true), setCurrent, setTab: t => tabSetter.current(t), analyzeLocal, theme, toggleTheme: () => setTheme(t => t === "dark" ? "light" : "dark")
   }), [auth, apiToken, vendor, go, home, analyzeLocal, theme]);
 
-  const pageKey = route.kind === "repo" ? `repo:${route.spec.o}/${route.spec.n}@${route.spec.ref}` : route.kind === "vs" ? "vs:" + route.list.join() : route.kind === "user" ? "u:" + route.user : route.kind === "player" ? "p:" + route.login : route.kind === "pr" ? `pr:${route.o}/${route.n}/${route.num}` : route.kind === "review" ? "review:" + (route.repository ?? "") : route.kind === "tools" ? "tools:" + (route.tool ?? "") : route.kind;
+  const pageKey = route.kind === "repo" ? `repo:${route.spec.o}/${route.spec.n}@${route.spec.ref}` : route.kind === "vs" ? "vs:" + route.list.join() : route.kind === "user" ? "u:" + route.user : route.kind === "player" ? "p:" + route.login : route.kind === "pr" ? `pr:${route.o}/${route.n}/${route.num}` : route.kind === "review" ? "review:" + (route.repository ?? "") : route.kind === "utility" ? "utility:" + route.id : route.kind === "tools" ? "tools:" + (route.tool ?? "") : route.kind;
   let page: ReactNode;
   if (route.kind === "arena") page = <ArenaPage />;
   else if (route.kind === "player") page = <PlayerPage login={route.login} />;
   else if (route.kind === "repo") page = <RepoPage spec={route.spec} initialTab={route.tab} tabRef={tabSetter} />;
   else if (route.kind === "vs") page = <ComparePage list={route.list} />;
   else if (route.kind === "user") page = <ProfilePage user={route.user} />;
+  else if (route.kind === "utility") page = <UtilityPage id={route.id} />;
   else if (route.kind === "tools") page = <ToolsPage tool={route.tool} />;
   else if (route.kind === "review") page = <ReviewPage initialRepository={route.repository} />;
   else if (route.kind === "pr") page = <PrPage o={route.o} n={route.n} num={route.num} />;

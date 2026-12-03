@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { inputToHash, parseRepo } from "../app/analysis";
 import { toolCatalog, type ToolId } from "../app/toolCatalog";
 import { LocalCodePicker } from "../ui/LocalCodePicker";
+import { Toolbox } from "./Toolbox";
+import { ToolGlyph } from "./UtilityIcons";
 import { TABS } from "./RepoPage";
 
 type Launcher = Exclude<ToolId, "review" | "local">;
@@ -66,19 +68,13 @@ export function ToolsPage({ tool }: { tool?: Exclude<ToolId, "review"> }) {
     }
   }
 
+  if (!tool) return <div className="page tools-page"><Toolbox /></div>;
   return <div className="page tools-page">
-    {entry && <a className="tools-back" href="#tools">← All developer tools</a>}
-    <header className="head"><div>
-      <h1>{entry?.title ?? "Developer tools"}</h1>
-      {entry && <p className="sub">{entry.description}</p>}
-    </div></header>
-    {!tool && <ul className="tools-grid" aria-label="Developer tools">
-      {Object.entries(toolCatalog).map(([id, item]) => <li key={id}>
-        <a className="card tools-card" href={`#tools/${id}`}>
-          <strong>{item.title}</strong><span className="sub">{item.description}</span>
-        </a>
-      </li>)}
-    </ul>}
+    <a className="tools-back" href="#tools">← All developer tools</a>
+    <header className="workbench-heading">
+      <ToolGlyph group="gitmetrics" id={tool} size={27} />
+      <div><h1>{entry?.title}</h1><p>{entry?.description}</p></div>
+    </header>
     {tool === "local" && <LocalCodePicker />}
     {form && <form className="card review-form tools-form" onSubmit={submit}>
       <label>{form.label}<input required autoComplete="off" spellCheck={false} value={value}
