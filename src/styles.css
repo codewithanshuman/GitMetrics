@@ -724,3 +724,11 @@ code{font:12.5px var(--mono);background:var(--hover);padding:0 3px}
 @media (max-width: 600px) {
   .review-refs { grid-template-columns: 1fr; }
 }
+
+.tools-back { display: inline-block; margin: 0 0 12px 4px; }
+.tools-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 14px; padding: 0; }
+.tools-card { display: grid; align-content: start; gap: .5rem; height: 100%; margin: 0; color: var(--ink); }
+.tools-card:hover { outline: 1px solid var(--acc); }
+.tools-card strong { font-size: 1rem; }
+.tools-form { max-width: 680px; }
+.tools-form select { width: 100%; padding: .6rem; }

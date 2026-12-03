@@ -86,6 +86,7 @@ export function ReviewPage({ initialRepository = "" }: { initialRepository?: str
   }
 
   return <div className="page review">
+    <a className="tools-back" href="#tools">← All developer tools</a>
     <header className="head"><div><h1>Change review</h1>
       <p className="sub">Compare GitHub commits or a pull request to see what changed, what depends on it, and which tests to run.</p>
     </div></header>

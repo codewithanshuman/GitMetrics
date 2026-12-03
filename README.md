@@ -93,7 +93,11 @@ npm run build
 
 ## Developer tools
 
-Developer tools live under `tools/` and are available through `npm run tools -- --help`.
+Open **Tools** in the app or visit `/#tools` to find repository analysis,
+repository comparison, pull request reports, change review, GitHub profiles,
+and local code analysis. The same tools are searchable in the command palette.
+Run `npm run tools -- --help` for command-line change review or
+`npm run cli -- --help` for code counting.
 
 ### Change review
 

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Command } from "cmdk";
 import { rate } from "../core/github";
 import { summarize } from "../core/metrics";
@@ -8,7 +8,7 @@ import { exportAs, report as mdReport } from "../lib/exports";
 import { Logo } from "../ui/parts";
 import { inputToHash, readHash, recents, watchNames, type Route } from "./analysis";
 import { FileDrawer } from "../pages/FileDrawer";
-import { ReviewPage } from "../pages/ReviewPage";
+import { toolCatalog } from "./toolCatalog";
 import { Landing } from "../pages/Landing";
 import { RepoPage, TABS } from "../pages/RepoPage";
 import { ComparePage } from "../pages/ComparePage";
@@ -18,6 +18,9 @@ import { Loading, Failure, useSteps } from "../pages/Loading";
 import { ArenaPage, Level, PlayerPage } from "../pages/ArenaPage";
 import { leaveBoard, playerById, signIn, signOut, supabase, syncScore, type PlayerRow, type Session } from "../lib/supabase";
 import { PixelIcon } from "../ui/parts";
+
+const ToolsPage = lazy(() => import("../pages/ToolsPage").then(module => ({ default: module.ToolsPage })));
+const ReviewPage = lazy(() => import("../pages/ReviewPage").then(module => ({ default: module.ReviewPage })));
 
 export interface Auth { configured: boolean; session: Session | null; me: PlayerRow | null; syncing: boolean; error: string; signIn: () => void; signOut: () => void; sync: (force?: boolean) => void; leave: () => void }
 const DAY = 864e5;
@@ -105,7 +108,10 @@ function Palette({ open, setOpen, current }: { open: boolean; setOpen: (o: boole
       {recents().length > 0 && <Command.Group heading="Recent">{recents().map(r => <Command.Item key={r.name} value={"recent " + r.name} onSelect={() => run(() => go(r.name))}>{r.name}</Command.Item>)}</Command.Group>}
       {current && <Command.Group heading="Report">{TABS.filter(([k]) => !current.local || ["overview", "code", "arch", "risk"].includes(k)).map(([k, l]) => <Command.Item key={k} value={"go to " + l} onSelect={() => run(() => setTab(k))}>{l}</Command.Item>)}
         {S && <><Command.Item value="copy markdown report" onSelect={() => run(() => navigator.clipboard.writeText(mdReport(current, S)))}>Copy Markdown report</Command.Item><Command.Item value="download share image" onSelect={() => run(() => exportAs("png", current, S))}>Download share image</Command.Item></>}</Command.Group>}
-      <Command.Group heading="App"><Command.Item value="tools change review semantic diff" onSelect={() => run(() => { location.hash = "tools/review"; })}>Open change review</Command.Item><Command.Item value="go home start" onSelect={() => run(home)}>Go to start</Command.Item><Command.Item value="leaderboard arena ranking" onSelect={() => run(() => { location.hash = "arena"; })}>Open the leaderboard</Command.Item><Command.Item value="switch theme dark light" onSelect={() => run(toggleTheme)}>Switch theme</Command.Item><Command.Item value="open settings token" onSelect={() => run(openSettings)}>Open settings</Command.Item></Command.Group>
+      <Command.Group heading="App"><Command.Item value="developer tools hub" onSelect={() => run(() => { location.hash = "tools"; })}>Open developer tools</Command.Item><Command.Item value="go home start" onSelect={() => run(home)}>Go to start</Command.Item><Command.Item value="leaderboard arena ranking" onSelect={() => run(() => { location.hash = "arena"; })}>Open the leaderboard</Command.Item><Command.Item value="switch theme dark light" onSelect={() => run(toggleTheme)}>Switch theme</Command.Item><Command.Item value="open settings token" onSelect={() => run(openSettings)}>Open settings</Command.Item></Command.Group>
+      <Command.Group heading="Developer tools">{Object.entries(toolCatalog).map(([id, tool]) =>
+        <Command.Item key={id} value={tool.title + " " + tool.keywords} onSelect={() => run(() => { location.hash = "tools/" + id; })}>{tool.title}</Command.Item>
+      )}</Command.Group>
     </Command.List>
   </Command.Dialog>;
 }
@@ -149,13 +155,14 @@ export function App() {
     auth, token: apiToken, vendor, go, home, openSettings: () => setSettings(true), setCurrent, setTab: t => tabSetter.current(t), analyzeLocal, theme, toggleTheme: () => setTheme(t => t === "dark" ? "light" : "dark")
   }), [auth, apiToken, vendor, go, home, analyzeLocal, theme]);
 
-  const pageKey = route.kind === "repo" ? `repo:${route.spec.o}/${route.spec.n}@${route.spec.ref}` : route.kind === "vs" ? "vs:" + route.list.join() : route.kind === "user" ? "u:" + route.user : route.kind === "player" ? "p:" + route.login : route.kind === "pr" ? `pr:${route.o}/${route.n}/${route.num}` : route.kind === "review" ? "review:" + (route.repository ?? "") : route.kind;
+  const pageKey = route.kind === "repo" ? `repo:${route.spec.o}/${route.spec.n}@${route.spec.ref}` : route.kind === "vs" ? "vs:" + route.list.join() : route.kind === "user" ? "u:" + route.user : route.kind === "player" ? "p:" + route.login : route.kind === "pr" ? `pr:${route.o}/${route.n}/${route.num}` : route.kind === "review" ? "review:" + (route.repository ?? "") : route.kind === "tools" ? "tools:" + (route.tool ?? "") : route.kind;
   let page: ReactNode;
   if (route.kind === "arena") page = <ArenaPage />;
   else if (route.kind === "player") page = <PlayerPage login={route.login} />;
   else if (route.kind === "repo") page = <RepoPage spec={route.spec} initialTab={route.tab} tabRef={tabSetter} />;
   else if (route.kind === "vs") page = <ComparePage list={route.list} />;
   else if (route.kind === "user") page = <ProfilePage user={route.user} />;
+  else if (route.kind === "tools") page = <ToolsPage tool={route.tool} />;
   else if (route.kind === "review") page = <ReviewPage initialRepository={route.repository} />;
   else if (route.kind === "pr") page = <PrPage o={route.o} n={route.n} num={route.num} />;
   else if (route.kind === "local") page = localError ? <Failure msg={localError} /> : local ? <RepoPage local={local} initialTab="overview" tabRef={tabSetter} /> : <Loading title={localJob?.name || "Local files"} steps={[["count", "Counting lines"]]} state={steps} onCancel={home} />;
@@ -170,14 +177,14 @@ export function App() {
         <span>Analyze a repo or run a command</span><kbd>Ctrl K</kbd>
       </button>
       {rate.remaining != null && <div className={"quota" + (low ? " low" : "")} title={`GitHub API requests left this hour: ${rate.remaining} of ${rate.limit}`}><i><b style={{ width: `${rate.remaining / (rate.limit || 60) * 100}%` }} /></i><span>API {fmt(rate.remaining)}/{fmt(rate.limit)}</span></div>}
-      <a className="btn sm" href="#tools/review" aria-current={route.kind === "review" ? "page" : undefined}>Tools</a>
+      <a className="btn sm" href="#tools" aria-current={route.kind === "tools" && !route.tool ? "page" : undefined}>Tools</a>
       <a className={"btn sm trophy" + (route.kind === "arena" ? " on" : "")} href="#arena" aria-label="Leaderboard"><PixelIcon name="trophy" size={18} /><span>Leaderboard</span></a>
       {auth.configured && (auth.me ? <a className="me" href={`#player/${auth.me.login}`} title={`${auth.me.login}, level ${auth.me.level}`}><img src={auth.me.avatar} alt="" width="26" height="26" /><Level level={auth.me.level} small /></a>
         : auth.session ? <button className="btn sm" onClick={auth.signOut}>Sign out</button> : <button className="btn sm pri" onClick={auth.signIn}>Sign in</button>)}
       <button className="icon" onClick={ctx.toggleTheme} aria-label="Switch theme"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><circle cx="9" cy="9" r="7" /><path d="M9 2a7 7 0 0 1 0 14z" fill="currentColor" /></svg></button>
       <button className="icon" onClick={() => setSettings(true)} aria-label="Settings"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><path d="M3 5h7M14 5h1M3 13h1M8 13h7" /><circle cx="12" cy="5" r="2" /><circle cx="6" cy="13" r="2" /></svg></button>
     </header>
-    <main key={pageKey} className="enter">{page}</main>
+    <main key={pageKey} className="enter"><Suspense fallback={<p className="page" role="status">Loading tool…</p>}>{page}</Suspense></main>
     <Tooltip />
     <Palette open={palette} setOpen={setPalette} current={current} />
     <Settings open={settings} onClose={() => setSettings(false)} token={token} vendor={vendor} setVendor={v => { setVendorState(v); store.set("gm.vendor", v); }} setToken={(t, keep) => { setTokenState(t); if (keep && t) store.set("gm.token", t); else store.del("gm.token"); }} />
