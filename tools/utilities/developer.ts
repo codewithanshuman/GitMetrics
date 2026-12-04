@@ -1,6 +1,10 @@
+import { isLosslessNumber, parse } from "lossless-json";
 import { area, fail, field, integer, lines, pick, pretty, single, textInput, utility } from "./model";
 
-const shellQuote = (text: string) => "'" + text.replace(/'/g, "'\"'\"'") + "'";
+const shellQuote = (text: string) => {
+  if (text.includes("\0")) fail("Shell arguments cannot contain NUL bytes.");
+  return "'" + text.replace(/'/g, "'\"'\"'") + "'";
+}
 function randomInt(max: number) {
   const word = new Uint32Array(1);
   const range = 2 ** 32;
@@ -89,39 +93,61 @@ export const developerTools = [
     const pairs = lines(headers).filter(line => line.trim());
     if (pairs.some(line => !/^[\w-]+:/.test(line))) fail("Expected one Header-Name: value pair per line.");
     if (body && (method === "GET" || method === "HEAD")) fail("Choose a body-capable method or clear the body.");
-    return ["curl", "--request " + method, ...pairs.map(line => "--header " + shellQuote(line)), ...(body ? ["--data-binary " + shellQuote(body)] : []), "--url " + shellQuote(endpoint.href)].join(" ");
+    return ["curl", "--globoff", "--request " + method, ...pairs.map(line => "--header " + shellQuote(line)), ...(body ? ["--data-raw " + shellQuote(body)] : []), "--url " + shellQuote(endpoint.href)].join(" ");
   }),
   utility("sql-insert", "JSON to SQL INSERT", "Generate a PostgreSQL INSERT statement from a uniform array of JSON records.", [field("table", "Table name", "students"), area("input", "JSON records", '[{"name":"Ada","score":95},{"name":"Lin","score":89}]')], ({ table, input }) => {
     const name = table.trim();
     if (!/^[a-z_][a-z\d_]{0,62}$/i.test(name)) fail("Use a simple PostgreSQL table identifier.");
-    const data = JSON.parse(input);
-    if (!Array.isArray(data) || !data.length || data.some(row => !row || typeof row !== "object" || Array.isArray(row))) fail("Provide an array of nonempty JSON objects.");
+    const data: unknown = parse(input);
+    if (!Array.isArray(data) || !data.length || data.some(row => !row || typeof row !== "object" || Array.isArray(row) || isLosslessNumber(row))) fail("Provide an array of nonempty JSON objects.");
     const keys = Object.keys(data[0]);
     if (!keys.length || data.some(row => Object.keys(row).length !== keys.length || keys.some(key => !Object.hasOwn(row, key)))) fail("All records need the same columns.");
-    const identifier = (col: string) => '"' + col.replace(/"/g, '""') + '"';
+    const identifier = (col: string) => {
+      if (!col || col.includes("\0") || new TextEncoder().encode(col).byteLength > 63) fail("Column names must contain 1–63 UTF-8 bytes and no NULs.");
+      return '"' + col.replace(/"/g, '""') + '"';
+    };
     const value = (item: unknown) => {
       if (item === null) return "NULL";
       if (typeof item === "boolean") return item ? "TRUE" : "FALSE";
-      if (typeof item === "number" && Number.isFinite(item)) return String(item);
+      if (isLosslessNumber(item)) return item.toString();
       if (typeof item === "string" && !item.includes("\0")) return "E'" + item.replace(/\\/g, "\\\\").replace(/'/g, "''") + "'";
       return fail("SQL cells must be scalar JSON values without NUL bytes.");
     };
     return `INSERT INTO ${identifier(name)} (${keys.map(identifier).join(", ")}) VALUES\n${data.map(row => "  (" + keys.map(key => value(row[key])).join(", ") + ")").join(",\n")};`;
   }),
-  single("env-inspect", "Environment variable name extractor", "List keys and duplicates from a dotenv-style file while omitting values.", textInput("APP_ENV=development\nPORT=3000\n# local settings\nPORT=4173", ".env contents"), value => {
-    const names: string[] = [], repeated = new Set<string>();
-    const current = new Set<string>();
-    for (const [i, line] of lines(value).entries()) {
+  single("env-inspect", "Environment variable name extractor", "List keys and duplicates from a dotenv file, including multiline quoted assignments, while omitting values.", textInput("APP_ENV=development\nPORT=3000\n# local settings\nPORT=4173", ".env contents"), value => {
+    const names = new Set<string>(), duplicates = new Set<string>();
+    const rows = lines(value.replace(/^\uFEFF/, ""));
+    for (let i = 0; i < rows.length; i++) {
+      const line = rows[i];
       if (!line.trim() || /^\s*#/.test(line)) continue;
-      const match = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line);
-      if (!match) fail(`Invalid key or unsupported multiline value on line ${i + 1}.`);
-      if (current.has(match[1])) repeated.add(match[1]);
-      else names.push(match[1]);
-      current.add(match[1]);
+      const match = /^\s*(?:export\s+)?([a-zA-Z_][\w]*)\s*=\s*(.*)$/.exec(line);
+      if (!match) fail(`Invalid assignment on line ${i + 1}.`);
+      const [, name, content] = match;
+      const quote = content[0];
+      if (quote === '"' || quote === "'" || quote === String.fromCharCode(96)) {
+        const first = i;
+        let remainder = content.slice(1);
+        while (true) {
+          let end = 0;
+          for (; end < remainder.length; end++) {
+            if (remainder[end] === "\\") { end++; continue; }
+            if (remainder[end] === quote) break;
+          }
+          if (end < remainder.length) {
+            if (!/^\s*(?:#.*)?$/.test(remainder.slice(end + 1))) fail(`Unexpected text after a quoted value on line ${i + 1}.`);
+            break;
+          }
+          if (++i >= rows.length) fail(`Unclosed quoted value on line ${first + 1}.`);
+          remainder = rows[i];
+        }
+      }
+      if (names.has(name)) duplicates.add(name);
+      names.add(name);
     }
-    return pretty({ names, duplicates: [...repeated] });
+    return pretty({ names: [...names], duplicates: [...duplicates] });
   }),
-  utility("bitwise", "Fixed-width bitwise calculator", "Apply AND, OR, XOR, or NOT with exact unsigned 8-, 16-, 32-, or 64-bit results.", [field("a", "Operand A (decimal, 0x, 0b)", "0xff"), field("b", "Operand B (ignored for NOT)", "0x3c"), pick("width", "Width in bits", ["8", "16", "32", "64"]), pick("op", "Operation", ["AND", "OR", "XOR", "NOT"])], ({ a, b, width, op }) => {
+  utility("bitwise", "Fixed-width bitwise calculator", "Apply AND, OR, XOR, or NOT with exact unsigned 8-, 16-, 32-, or 64-bit results.", [field("a", "Operand A (decimal, 0x, 0b)", "0xff"), { ...field("b", "Operand B (ignored for NOT)", "0x3c"), optional: true }, pick("width", "Width in bits", ["8", "16", "32", "64"]), pick("op", "Operation", ["AND", "OR", "XOR", "NOT"])], ({ a, b, width, op }) => {
     const size = Number(width);
     const parse = (value: string) => {
       if (!/^(?:-?\d{1,100}|0x[\da-f]{1,100}|0b[01]{1,100})$/i.test(value.trim())) fail("Enter valid integer operands.");

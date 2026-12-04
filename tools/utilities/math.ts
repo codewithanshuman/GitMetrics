@@ -6,9 +6,14 @@ const mean = (values: number[]) => sum(values) / values.length;
 const quantile = (values: number[], p: number) => {
   const index = (values.length - 1) * p;
   const lo = Math.floor(index), hi = Math.ceil(index);
-  return values[lo] + (values[hi] - values[lo]) * (index - lo);
+  const fraction = index - lo;
+  return values[lo] * (1 - fraction) + values[hi] * fraction;
 };
 const sorted = (s: string) => numbers(s).sort((a, b) => a - b);
+function vectorNorm(values: number[]) {
+  const scale = values.reduce((max, value) => Math.max(max, Math.abs(value)), 0);
+  return scale ? scale * Math.sqrt(sum(values.map(value => (value / scale) ** 2))) : 0;
+}
 const checked = (obj: Record<string, number>) => pretty(Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, rounded(v)])));
 function big(value: string) {
   if (!/^[+-]?\d{1,500}$/.test(value.trim())) fail("Enter a decimal integer of up to 500 digits.");
@@ -81,20 +86,22 @@ export const mathTools = [
     const a = numbers(x), b = numbers(y);
     if (a.length < 2 || a.length !== b.length) fail("Enter equal-length series with at least two data points.");
     const m = mean(a), n = mean(b), dx = a.map(v => v - m), dy = b.map(v => v - n);
-    const scale = Math.sqrt(sum(dx.map(v => v * v)) * sum(dy.map(v => v * v)));
-    if (!scale) fail("Each series must vary.");
-    return String(rounded(sum(dx.map((v, i) => v * dy[i])) / scale));
+    const sx = vectorNorm(dx), sy = vectorNorm(dy);
+    if (!sx || !sy) fail("Each series must vary.");
+    const value = sum(dx.map((v, i) => (v / sx) * (dy[i] / sy)));
+    return String(rounded(Math.max(-1, Math.min(1, value))));
   }),
   utility("linear-regression", "Linear regression", "Fit a least-squares line and calculate residuals and R².", [field("x", "X values", "1, 2, 3, 4"), field("y", "Y values", "3, 5, 8, 9")], ({ x, y }) => {
     const a = numbers(x), b = numbers(y), m = mean(a), n = mean(b);
     if (a.length < 2 || a.length !== b.length) fail("Enter equal-length series with at least two data points.");
-    const spread = sum(a.map(v => (v - m) ** 2));
-    if (!spread) fail("X values must vary.");
-    const slope = sum(a.map((v, i) => (v - m) * (b[i] - n))) / spread;
+    const dx = a.map(v => v - m), dy = b.map(v => v - n);
+    const sx = vectorNorm(dx), sy = vectorNorm(dy);
+    if (!sx) fail("X values must vary.");
+    const slope = sum(dx.map((v, i) => (v / sx) * (dy[i] / sx)));
     const intercept = n - slope * m;
-    const residuals = b.map((v, i) => v - slope * a[i] - intercept);
-    const sy = sum(b.map(v => (v - n) ** 2));
-    return pretty({ slope: rounded(slope), intercept: rounded(intercept), rSquared: sy ? rounded(1 - sum(residuals.map(v => v * v)) / sy) : null, residuals: residuals.map(rounded) });
+    const residuals = dy.map((v, i) => v - slope * dx[i]);
+    const rSquared = sy ? rounded(Math.max(0, 1 - (vectorNorm(residuals) / sy) ** 2)) : null;
+    return pretty({ slope: rounded(slope), intercept: rounded(intercept), rSquared, residuals: residuals.map(rounded) });
   }),
   utility("z-score", "Z-score calculator", "Measure how many standard deviations a value is from the mean.", [field("value", "Observed value", "85"), field("mean", "Mean", "70"), field("sd", "Standard deviation", "10")], ({ value, mean, sd }) => {
     const deviation = number(sd);

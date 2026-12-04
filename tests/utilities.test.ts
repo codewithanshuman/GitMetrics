@@ -67,3 +67,87 @@ describe("utility behavior", () => {
     await expect(runUtility("nonexistent", {})).rejects.toThrow("Unknown utility");
   });
 });
+
+describe("format fidelity and workflow edge cases", () => {
+  it("retains YAML comments, anchors, big integers, and multiple document boundaries", async () => {
+    const input = "# defaults\nshared: &defaults\n  id: 9223372036854775807 # keep\nref: *defaults\n---\nnext: true\n";
+    const output = await runUtility("yaml-format", { input, indent: "4 spaces" });
+    expect(output).toContain("# defaults");
+    expect(output).toContain("    id: 9223372036854775807 # keep");
+    expect(output).toContain("ref: *defaults\n---\nnext: true");
+    await expect(runUtility("yaml-to-json", { input: "&loop [*loop]" })).rejects.toThrow("Recursive");
+    await expect(runUtility("yaml-to-json", { input: "!!set { a: null }" })).rejects.toThrow("YAML-specific");
+    await expect(runUtility("yaml-to-json", { input: "1: value" })).rejects.toThrow("keys must be strings");
+  });
+
+  it("rejects JSON values that TOML would drop or round", async () => {
+    await expect(runUtility("json-to-toml", { input: '{"present":null}' })).rejects.toThrow("cannot represent null");
+    await expect(runUtility("json-to-toml", { input: '{"id":9223372036854775808}' })).rejects.toThrow("64-bit");
+    const output = await runUtility("json-to-toml", { input: '{"id":9223372036854775807}' });
+    expect(output).toBe("id = 9223372036854775807\n");
+  });
+
+  it("emits a structural patch with escaped paths, exact numbers, and correct removal order", async () => {
+    const before = '{"k/~":[1,2,3],"same":1e2,"removed":true}';
+    const after = '{"same":100,"k/~":[9223372036854775807],"new":true}';
+    const patch = await runUtility("json-diff", { before, after });
+    expect(JSON.parse(patch).map(({ op, path }: { op: string; path: string }) => [op, path])).toEqual([
+      ["remove", "/removed"], ["replace", "/k~1~0/0"], ["remove", "/k~1~0/2"], ["remove", "/k~1~0/1"], ["add", "/new"],
+    ]);
+    expect(patch).toContain("9223372036854775807");
+    expect(await runUtility("json-diff", { before: '{"a":1,"b":2}', after: '{"b":2,"a":1}' })).toBe("[]");
+    expect(await runUtility("json-sort", { input: '{"2":2,"10":10,"a":{"2":2,"1":1}}' })).toMatch(/"10":[\s\S]*"2":[\s\S]*"1":[\s\S]*"2":/);
+  });
+
+  it("keeps significant CSV whitespace while escaping formula-like output", async () => {
+    const output = await runUtility("csv-to-json", { input: 'label\n"  "\n"notes"', from: "Comma" });
+    expect(JSON.parse(output)).toEqual([{ label: "  " }, { label: "notes" }]);
+    const csv = await runUtility("json-to-csv", { input: '[{"formula":"  =1+1"}]', to: "Comma" });
+    expect(csv).toContain("'  =1+1");
+  });
+
+  it("hashes real binary data and files of zero bytes", async () => {
+    const binary = new Blob([new Uint8Array([0, 255, 32, 128])]);
+    const result = JSON.parse(await runUtility("file-checksum", { algorithm: "SHA-256" }, { file: binary }));
+    expect(result).toMatchObject({ bytes: 4, matches: null, digest: "12eda699b77e724e8aedcac0348e7918f394967aac761450bdfd99c881161d1a" });
+    const emptyDigest = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    const empty = await runUtility("file-checksum", { algorithm: "SHA-256", expected: emptyDigest.toUpperCase() }, { file: new Blob() });
+    expect(JSON.parse(empty)).toMatchObject({ bytes: 0, matches: true, digest: emptyDigest });
+    await expect(runUtility("file-checksum", { algorithm: "SHA-256" })).rejects.toThrow("Choose");
+  });
+
+  it("decodes HTML5 references and rejects malformed Base64 and JWT structures", async () => {
+    expect(await runUtility("html-unescape", { input: "&euro; &NotEqualTilde; &#128;" })).toBe("€ ≂̸ €");
+    await expect(runUtility("base64-decode", { input: "Zh==", variant: "Base64", output: "Hex bytes" })).rejects.toThrow("padding bits");
+    await expect(runUtility("jwt-inspect", { input: "W10.e30." })).rejects.toThrow("header");
+    await expect(runUtility("jwt-inspect", { input: "eyJhbGciOiJub25lIn0.e30.eA" })).rejects.toThrow("signature segment");
+  });
+
+  it("creates literal cURL request bodies and preserves exact SQL numeric values", async () => {
+    const curl = await runUtility("curl-builder", { url: "https://example.com/{a,b}", method: "POST", body: "@literal", headers: "Content-Type: text/plain" });
+    expect(curl).toContain("--globoff");
+    expect(curl).toContain("--data-raw '@literal'");
+    const sql = await runUtility("sql-insert", { table: "items", input: '[{"id":9223372036854775807,"label":"Ada\u0027s"}]' });
+    expect(sql).toContain("(9223372036854775807, E'Ada''s')");
+    await expect(runUtility("sql-insert", { table: "items", input: "[1]" })).rejects.toThrow("objects");
+  });
+
+  it("extracts dotenv keys across multiline values without echoing data", async () => {
+    const env = 'export FIRST="demo\nNOT_A_KEY=yes\ncontinued"\nSECOND=other\nFIRST=value';
+    const output = await runUtility("env-inspect", { input: env });
+    expect(JSON.parse(output)).toEqual({ names: ["FIRST", "SECOND"], duplicates: ["FIRST"] });
+    await expect(runUtility("env-inspect", { input: 'KEY="unterminated' })).rejects.toThrow("Unclosed");
+  });
+
+  it("keeps statistics meaningful at large magnitudes", async () => {
+    const x = "-1e100, 0, 1e100", y = "1e150, 0, -1e150";
+    expect(await runUtility("pearson", { x, y })).toBe("-1");
+    expect(JSON.parse(await runUtility("linear-regression", { x, y }))).toMatchObject({ slope: -1e50, rSquared: 1 });
+    expect(await runUtility("percentile", { input: "-1e308, 1e308", percentile: "50" })).toBe("0");
+  });
+
+  it("handles repeated HTTP names and unknown MIME types without prototype lookups", async () => {
+    expect(JSON.parse(await runUtility("query-to-json", { input: "id=1&id=2&constructor=value" }))).toEqual({ id: ["1", "2"], constructor: ["value"] });
+    expect(await runUtility("mime-lookup", { input: "constructor" })).toBe("application/octet-stream");
+  });
+});

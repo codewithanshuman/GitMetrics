@@ -1,6 +1,6 @@
-import { isInteger, isLosslessNumber, parse, stringify, toSafeNumberOrThrow } from "lossless-json";
+import { compareLosslessNumber, isInteger, isLosslessNumber, parse, stringify, toSafeNumberOrThrow } from "lossless-json";
 import Papa from "papaparse";
-import { parse as yamlParse, stringify as yamlStringify } from "yaml";
+import { parseAllDocuments, parseDocument, stringify as yamlStringify } from "yaml";
 import { parse as tomlParse, stringify as tomlStringify } from "smol-toml";
 import { area, fail, field, lines, pick, single, textInput, utility } from "./model";
 
@@ -16,14 +16,19 @@ const writeJson = (value: unknown, indent?: number | string) =>
 const pretty = (value: unknown) => writeJson(value, 2);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value) && !isLosslessNumber(value);
-function convertNumbers(value: unknown): unknown {
+function convertNumbers(value: unknown, target: "yaml" | "toml"): unknown {
+  if (target === "toml" && value === null) fail("TOML cannot represent null. Remove the null values before converting.");
   if (isLosslessNumber(value)) {
     const raw = value.toString();
-    if (isInteger(raw) && !Number.isSafeInteger(Number(raw))) return BigInt(raw);
+    if (isInteger(raw) && !Number.isSafeInteger(Number(raw))) {
+      const exact = BigInt(raw);
+      if (target === "toml" && BigInt.asIntN(64, exact) !== exact) fail("A TOML integer must fit in a signed 64-bit value.");
+      return exact;
+    }
     return toSafeNumberOrThrow(raw);
   }
-  if (Array.isArray(value)) return value.map(convertNumbers);
-  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convertNumbers(item)]));
+  if (Array.isArray(value)) return value.map(item => convertNumbers(item, target));
+  if (isObject(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, convertNumbers(item, target)]));
   return value;
 }
 const object = (value: unknown): Record<string, unknown> => {
@@ -34,11 +39,16 @@ function array(value: unknown): unknown[] {
   if (!Array.isArray(value)) fail("Expected a JSON array.");
   return value;
 }
-const sorted = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(sorted);
-  if (isObject(value)) return Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(object(value)[key])]));
-  return value;
-};
+function writeSorted(value: unknown, depth = 0): string {
+  if (depth > 100) fail("JSON nesting exceeds 100 levels.");
+  const indent = "  ".repeat(depth);
+  const childIndent = indent + "  ";
+  const collection = Array.isArray(value) ? ["[", "]", value.map(item => writeSorted(item, depth + 1))] as const :
+    isObject(value) ? ["{", "}", Object.keys(value).sort().map(key => JSON.stringify(key) + ": " + writeSorted(value[key], depth + 1))] as const : null;
+  if (!collection) return writeJson(value);
+  const [open, close, items] = collection;
+  return items.length ? open + "\n" + childIndent + items.join(",\n" + childIndent) + "\n" + indent + close : open + close;
+}
 function merge(base: unknown, patch: unknown): unknown {
   if (!isObject(patch)) return patch;
   const entries = new Map(Object.entries(isObject(base) ? base : {}));
@@ -48,8 +58,62 @@ function merge(base: unknown, patch: unknown): unknown {
   }
   return Object.fromEntries(entries);
 }
+const yamlOptions = { intAsBigInt: true, strict: true } as const;
+
+function yamlToJson(text: string) {
+  const document = parseDocument(text, yamlOptions);
+  const problem = document.errors[0] ?? document.warnings[0];
+  if (problem) fail(problem.message);
+  const ancestors = new Set<object>();
+  function plain(value: unknown): unknown {
+    if (!(value instanceof Map) && !Array.isArray(value)) {
+      if (value !== null && typeof value === "object") fail("This YAML-specific value cannot be represented in JSON.");
+      return value;
+    }
+    if (ancestors.has(value)) fail("Recursive YAML aliases cannot be represented in JSON.");
+    if (ancestors.size >= 100) fail("YAML nesting exceeds 100 levels.");
+    ancestors.add(value);
+    const result = Array.isArray(value) ? value.map(plain) : Object.fromEntries([...value].map(([key, item]) => {
+      if (typeof key !== "string") fail("JSON object keys must be strings. Quote non-text YAML keys before converting.");
+      return [key, plain(item)];
+    }));
+    ancestors.delete(value);
+    return result;
+  }
+  return pretty(plain(document.toJS({ mapAsMap: true, maxAliasCount: 25 })));
+}
+
+type JsonPatch = { op: "remove"; path: string } | { op: "add" | "replace"; path: string; value: unknown };
+
+function diffJson(before: unknown, after: unknown) {
+  const patch: JsonPatch[] = [];
+  const encode = (key: string) => key.replaceAll("~", "~0").replaceAll("/", "~1");
+  function visit(a: unknown, b: unknown, path: string, depth: number) {
+    if (depth > 100) fail("JSON nesting exceeds 100 levels.");
+    if (a === b || (isLosslessNumber(a) && isLosslessNumber(b) && compareLosslessNumber(a, b) === 0)) return;
+    if (Array.isArray(a) && Array.isArray(b)) {
+      for (let i = 0; i < Math.min(a.length, b.length); i++) visit(a[i], b[i], path + "/" + i, depth + 1);
+      for (let i = a.length - 1; i >= b.length; i--) patch.push({ op: "remove", path: path + "/" + i });
+      for (let i = a.length; i < b.length; i++) patch.push({ op: "add", path: path + "/" + i, value: b[i] });
+    } else if (isObject(a) && isObject(b)) {
+      for (const key of Object.keys(a)) {
+        if (!Object.hasOwn(b, key)) patch.push({ op: "remove", path: path + "/" + encode(key) });
+      }
+      for (const [key, value] of Object.entries(b)) {
+        const next = path + "/" + encode(key);
+        if (Object.hasOwn(a, key)) visit(a[key], value, next, depth + 1);
+        else patch.push({ op: "add", path: next, value });
+      }
+    } else {
+      patch.push({ op: "replace", path, value: b });
+    }
+  }
+  visit(before, after, "", 0);
+  return pretty(patch);
+}
+
 function parseCsv(text: string, delimiter: string) {
-  const result = Papa.parse<string[]>(text, { delimiter, skipEmptyLines: "greedy" });
+  const result = Papa.parse<string[]>(text, { delimiter, skipEmptyLines: true });
   if (result.errors.length) fail(result.errors[0].message);
   if (result.data.length === 0) fail("The table is empty.");
   const width = result.data[0].length;
@@ -75,7 +139,7 @@ export const dataTools = [
     const parsed = json(value);
     return "Valid JSON\nRoot: " + (Array.isArray(parsed) ? "array" : parsed === null ? "null" : isLosslessNumber(parsed) ? "number" : typeof parsed);
   }),
-  single("json-sort", "JSON key sorter", "Sort object keys recursively while preserving array order.", input('{"z":1,"a":{"y":2,"b":3}}'), value => pretty(sorted(json(value)))),
+  single("json-sort", "JSON key sorter", "Sort object keys recursively while preserving array order.", input('{"z":1,"a":{"y":2,"b":3}}'), value => writeSorted(json(value))),
   utility("json-pointer", "JSON Pointer lookup", "Read a nested value using an RFC 6901 JSON Pointer.", [input('{"users":[{"name":"Ada"}]}'), { ...field("pointer", "JSON Pointer (empty for root)", "/users/0/name"), optional: true }],
     ({ input, pointer }) => {
       let value = json(input);
@@ -90,12 +154,22 @@ export const dataTools = [
     }),
   utility("json-merge-patch", "JSON Merge Patch", "Apply RFC 7396 rules, including deletion with null.", [input('{"name":"Ada","active":true}'), area("patch", "Merge patch", '{"active":null,"score":92}')],
     ({ input, patch }) => pretty(merge(json(input), json(patch)))),
+  utility("json-diff", "JSON structural diff", "Generate an RFC 6902 JSON Patch from two JSON documents, independent of object key order.", [
+    area("before", "Before (JSON)", '{"roles":["reader"],"enabled":true}'),
+    area("after", "After (JSON)", '{"roles":["reader","editor"],"enabled":false}'),
+  ], ({ before, after }) => diffJson(json(before), json(after))),
   single("json-to-typescript", "JSON to TypeScript", "Infer a TypeScript type from the values in a JSON example.", input('{"name":"Ada","scores":[92,87]}'), value => "export type Data = " + toTs(json(value)) + ";"),
-  single("json-to-yaml", "JSON to YAML", "Convert a JSON document to readable YAML.", input('{"course":"CS","credits":3}'), value => yamlStringify(convertNumbers(json(value)))),
-  single("yaml-to-json", "YAML to JSON", "Parse YAML with duplicate-key and alias-expansion checks.", textInput("course: CS\ncredits: 3", "YAML"), value => pretty(yamlParse(value, { maxAliasCount: 25, intAsBigInt: true }))),
-  single("yaml-format", "YAML formatter", "Re-serialize YAML with consistent indentation and quoting.", textInput("course: CS\ncredits:   3", "YAML"), value => yamlStringify(yamlParse(value, { maxAliasCount: 25, intAsBigInt: true }))),
+  single("json-to-yaml", "JSON to YAML", "Convert a JSON document to readable YAML.", input('{"course":"CS","credits":3}'), value => yamlStringify(convertNumbers(json(value), "yaml"))),
+  single("yaml-to-json", "YAML to JSON", "Parse YAML with duplicate-key and alias-expansion checks.", textInput("course: CS\ncredits: 3", "YAML"), yamlToJson),
+  utility("yaml-format", "YAML formatter", "Format a YAML stream with configurable indentation while keeping comments and anchors.", [
+    textInput("# Course settings\ncourse: CS\ncredits:   3", "YAML"), pick("indent", "Indentation", ["2 spaces", "4 spaces"]),
+  ], ({ input, indent }) => {
+    const documents = parseAllDocuments(input, yamlOptions);
+    for (const doc of documents) if (doc.errors[0]) fail(doc.errors[0].message);
+    return documents.map(doc => doc.toString({ indent: parseInt(indent, 10) })).join("");
+  }),
   single("toml-to-json", "TOML to JSON", "Read TOML tables and convert them to JSON.", textInput('[project]\nname = "demo"\nversion = "1.0.0"', "TOML"), value => pretty(tomlParse(value, { integersAsBigInt: true }))),
-  single("json-to-toml", "JSON to TOML", "Convert a JSON object into TOML tables and keys.", input('{"project":{"name":"demo","version":"1.0.0"}}'), value => tomlStringify(object(convertNumbers(json(value))) as Parameters<typeof tomlStringify>[0])),
+  single("json-to-toml", "JSON to TOML", "Convert a JSON object into TOML tables and keys.", input('{"project":{"name":"demo","version":"1.0.0"}}'), value => tomlStringify(object(convertNumbers(json(value), "toml")) as Parameters<typeof tomlStringify>[0])),
   utility("csv-to-json", "CSV to JSON", "Read delimited records with quoted cells and preserve cell values as strings.", [textInput(csv, "Table"), sep("from", "Delimiter")], ({ input, from }) => {
     const [headers, ...rows] = parseCsv(input, delimiter(from));
     if (headers.some(header => !header.trim()) || new Set(headers).size !== headers.length) fail("Column names must be nonempty and unique.");
@@ -107,13 +181,13 @@ export const dataTools = [
     return Papa.unparse({ fields, data: rows.map(row => fields.map(key => {
       const value = Object.hasOwn(row, key) ? row[key] : null;
       return value && typeof value === "object" ? writeJson(value) : value;
-    })) }, { delimiter: delimiter(to), escapeFormulae: true });
+    })) }, { delimiter: delimiter(to), escapeFormulae: /^[\t\r\n]|^\s*[=+@-]/u });
   }),
   utility("table-delimiter", "Table delimiter converter", "Change delimiters without breaking quoted or multiline cells.", [textInput(csv, "Table"), sep("from", "Source delimiter"), pick("to", "Output delimiter", ["Tab", "Comma", "Semicolon"])], ({ input, from, to }) =>
-    Papa.unparse(parseCsv(input, delimiter(from)), { delimiter: delimiter(to), escapeFormulae: true })),
+    Papa.unparse(parseCsv(input, delimiter(from)), { delimiter: delimiter(to), escapeFormulae: /^[\t\r\n]|^\s*[=+@-]/u })),
   utility("csv-transpose", "Table transpose", "Flip rows and columns in a rectangular table.", [textInput(csv, "Table"), sep("from", "Delimiter")], ({ input, from }) => {
     const rows = parseCsv(input, delimiter(from));
-    return Papa.unparse(rows[0].map((_, i) => rows.map(row => row[i])), { delimiter: delimiter(from), escapeFormulae: true });
+    return Papa.unparse(rows[0].map((_, i) => rows.map(row => row[i])), { delimiter: delimiter(from), escapeFormulae: /^[\t\r\n]|^\s*[=+@-]/u });
   }),
   single("ndjson-to-json", "NDJSON to JSON array", "Parse a stream of one JSON value per nonblank line.", textInput('{"id":1}\n{"id":2}', "NDJSON"), value => pretty(lines(value).flatMap((line, i) => {
     if (!line.trim()) return [];

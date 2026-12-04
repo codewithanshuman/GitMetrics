@@ -95,10 +95,12 @@ npm run build
 
 Open **Tools** in the app or visit `/#tools` to find repository analysis,
 repository comparison, pull request reports, change review, GitHub profiles,
-and local code analysis. The hub also contains 132 browser utilities for
+and local code analysis. The hub also contains 134 browser utilities for
 data formats, writing, encoding, networking, math, and coursework. Search or
 filter by category and save frequently used tools. Each utility has a runnable
-example and copy or download controls. Utility inputs run locally in a worker
+example and copy or download controls. Structured JSON results support an
+expandable tree view. Compare JSON documents to create a JSON Patch, or
+verify checksums on local files up to 32 MiB. Utility inputs run locally in a worker
 and are cleared when you leave the tool. GitMetrics analysis tools still use
 GitHub for remote repositories.
 Run `npm run tools -- --help` for command-line change review or

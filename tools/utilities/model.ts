@@ -2,7 +2,7 @@ export interface Field {
   key: string;
   label: string;
   sample: string;
-  kind: "text" | "area" | "select";
+  kind: "text" | "area" | "select" | "file";
   choices?: string[];
   optional?: boolean;
 }
@@ -11,11 +11,12 @@ export interface Utility {
   title: string;
   description: string;
   fields: Field[];
-  execute: (values: Record<string, string>) => string | Promise<string>;
+  execute: (values: Record<string, string>, files: Record<string, Blob>) => string | Promise<string>;
 }
 
 export const area = (key: string, label: string, sample: string): Field => ({ key, label, sample, kind: "area" });
 export const field = (key: string, label: string, sample: string): Field => ({ key, label, sample, kind: "text" });
+export const binaryFile = (key: string, label: string, sample: string): Field => ({ key, label, sample, kind: "file" });
 export const pick = (key: string, label: string, choices: string[]): Field => ({ key, label, choices, sample: choices[0], kind: "select" });
 export function utility(id: string, title: string, description: string, fields: Field[], execute: Utility["execute"]): Utility {
   return { id, title, description, fields, execute };

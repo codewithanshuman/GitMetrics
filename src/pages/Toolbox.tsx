@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, Copy, FlaskConical, Play, RotateCcw, Search, Star } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, ClipboardPaste, Copy, FlaskConical, Play, RotateCcw, Search, Star } from "lucide-react";
 import { toolCatalog } from "../app/toolCatalog";
-import { inputLimit, utilities, utilityById, utilityGroups } from "../../tools/utilities";
+import { binaryLimit, inputLimit, utilities, utilityById, utilityGroups } from "../../tools/utilities";
 import { saveFile, store } from "../lib/util";
+import { UtilityResultTree, parseUtilityTree } from "./UtilityResultTree";
 import { ToolGlyph } from "./UtilityIcons";
 
 const categories = [
@@ -17,6 +18,7 @@ const cards = [
 ];
 
 const downloadTypes: Record<string, [extension: string, mime: string]> = {
+  "json-diff": ["json", "application/json"], "file-checksum": ["json", "application/json"],
   "json-format": ["json", "application/json"], "json-minify": ["json", "application/json"],
   "json-sort": ["json", "application/json"], "json-merge-patch": ["json", "application/json"],
   "yaml-to-json": ["json", "application/json"], "toml-to-json": ["json", "application/json"],
@@ -60,12 +62,6 @@ export function Toolbox() {
           <input type="search" aria-label="Search developer tools" placeholder="Find a tool, e.g. JSON, subnet, GPA" value={query} onChange={event => setQuery(event.target.value)} />
         </div>
       </div>
-      <div className="toolbox-motif" aria-hidden="true">
-        <ToolGlyph group="data" id="json-format" size={28} />
-        <ToolGlyph group="study" size={29} />
-        <ToolGlyph group="encoding" size={25} />
-        <ToolGlyph group="math" size={24} />
-      </div>
     </header>
     <div className="toolbox-layout">
       <nav className="toolbox-nav" aria-label="Tool categories">
@@ -108,6 +104,9 @@ export function UtilityPage({ id }: { id: string }) {
   const tool = utilityById.get(id);
   const initial = () => Object.fromEntries(tool?.fields.map(field => [field.key, field.kind === "select" ? field.sample : ""]) ?? []);
   const [values, setValues] = useState<Record<string, string>>(initial);
+  const [attachments, setAttachments] = useState<Record<string, File>>({});
+  const [sourceKey, setSourceKey] = useState("");
+  const [resultView, setResultView] = useState<"text" | "tree">("text");
   const [output, setOutput] = useState<string>();
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -115,7 +114,10 @@ export function UtilityPage({ id }: { id: string }) {
   const [stale, setStale] = useState(false);
   const active = useRef<{ worker: Worker; timeout: ReturnType<typeof setTimeout> }>();
   const file = useRef<HTMLInputElement>(null);
-  const source = tool?.fields.find(field => field.kind === "area");
+  const binary = useRef<HTMLInputElement>(null);
+  const areas = tool?.fields.filter(field => field.kind === "area") ?? [];
+  const source = areas.find(field => field.key === sourceKey) ?? areas[0];
+  const tree = useMemo(() => parseUtilityTree(output), [output]);
   const uploadJob = useRef(0);
   const category = categories.find(group => group.id === tool?.group);
 
@@ -132,6 +134,7 @@ export function UtilityPage({ id }: { id: string }) {
   }, [tool]);
 
   function edit(key: string, value: string) {
+    uploadJob.current++;
     setValues(previous => ({ ...previous, [key]: value }));
     setError("");
     setStatus("");
@@ -140,6 +143,9 @@ export function UtilityPage({ id }: { id: string }) {
 
   function loadExample() {
     if (!tool) return;
+    uploadJob.current++;
+    setAttachments({});
+    if (binary.current) binary.current.value = "";
     setValues(Object.fromEntries(tool.fields.map(field => [field.key, field.sample])));
     setError("");
     setStatus("Example loaded.");
@@ -164,6 +170,23 @@ export function UtilityPage({ id }: { id: string }) {
     }
   }
 
+  async function paste() {
+    if (!source) return;
+    const job = ++uploadJob.current;
+    try {
+      const text = await navigator.clipboard.readText();
+      if (job !== uploadJob.current) return;
+      if (new TextEncoder().encode(text).byteLength > inputLimit) {
+        setError("Clipboard text is larger than 256 KiB.");
+        return;
+      }
+      edit(source.key, text);
+      setStatus("Pasted from clipboard.");
+    } catch {
+      if (job === uploadJob.current) setError("Clipboard access is unavailable. Paste directly into the text field.");
+    }
+  }
+
   function run(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tool || working) return;
@@ -175,9 +198,9 @@ export function UtilityPage({ id }: { id: string }) {
     const finish = (result?: string, message?: string) => {
       dispose();
       setWorking(false);
-      setOutput(result);
+      if (!message) setOutput(result);
       setError(message ?? "");
-      setStale(false);
+      setStale(Boolean(message) && output !== undefined);
       setStatus(message ? "" : result === "" ? "Completed with an empty result." : "Result ready.");
     };
 
@@ -187,7 +210,7 @@ export function UtilityPage({ id }: { id: string }) {
       worker.onmessage = ({ data }: MessageEvent<{ output?: string; error?: string }>) => finish(data.output, data.error);
       worker.onerror = () => finish(undefined, "Couldn’t start the tool. Reload the page and try again.");
       worker.onmessageerror = () => finish(undefined, "Couldn’t read the tool result.");
-      worker.postMessage({ id, values });
+      worker.postMessage({ id, values, files: attachments });
     } catch {
       finish(undefined, "Couldn’t start the tool in this browser.");
     }
@@ -223,16 +246,38 @@ export function UtilityPage({ id }: { id: string }) {
           <h2>Input</h2>
           <div className="workbench-actions">
             <button className="btn sm" type="button" disabled={working} onClick={loadExample}><FlaskConical size={15} aria-hidden="true" /> Example</button>
-            {source && <><button className="btn sm" type="button" disabled={working} onClick={() => file.current?.click()}><ArrowUpFromLine size={15} aria-hidden="true" /> Open text file</button>
+            {source && <>
+              {areas.length > 1 && <select aria-label="Input for paste or file" disabled={working} value={source.key} onChange={event => {
+                uploadJob.current++;
+                setSourceKey(event.target.value);
+              }}>{areas.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}</select>}
+              <button className="btn sm" type="button" disabled={working} onClick={() => void paste()}><ClipboardPaste size={15} aria-hidden="true" /> Paste</button>
+              <button className="btn sm" type="button" disabled={working} onClick={() => file.current?.click()}><ArrowUpFromLine size={15} aria-hidden="true" /> Open text file</button>
               <input hidden type="file" ref={file} aria-label="Text file" onChange={event => { void readFile(event.currentTarget.files?.[0]); event.currentTarget.value = ""; }} /></>}
             <button className="btn sm" type="button" disabled={working} onClick={() => {
-              uploadJob.current++; setValues(initial()); setOutput(undefined); setError(""); setStatus(""); setStale(false);
+              uploadJob.current++;
+              if (binary.current) binary.current.value = "";
+              setAttachments({}); setSourceKey(""); setResultView("text");
+              setValues(initial()); setOutput(undefined); setError(""); setStatus(""); setStale(false);
             }}><RotateCcw size={15} aria-hidden="true" /> Reset</button>
           </div>
         </div>
         <div className="workbench-fields">
-          {tool.fields.map(field => <label key={field.key} className={field.kind === "area" ? "workbench-wide" : undefined}>{field.label}
-            {field.kind === "area" ? <textarea rows={tool.fields.length > 1 ? 6 : 12} spellCheck={false} required={!field.optional} disabled={working}
+          {tool.fields.map(field => <label key={field.key} className={(field.kind === "area" || field.kind === "file") ? "workbench-wide" : undefined}>{field.label}
+            {field.kind === "file" ? <>
+              <input type="file" ref={binary} required={!values[field.key]} disabled={working} onChange={event => {
+                const selected = event.target.files?.[0];
+                edit(field.key, "");
+                if (selected && selected.size > binaryLimit) {
+                  event.target.value = "";
+                  setAttachments({});
+                  setError("Files must be 32 MiB or smaller.");
+                  return;
+                }
+                setAttachments(selected ? { [field.key]: selected } : {});
+              }} />
+              <small className="sub">{values[field.key] ? "Using the built-in example file." : "Any file type up to 32 MiB."}</small>
+            </> : field.kind === "area" ? <textarea rows={tool.fields.length > 1 ? 6 : 12} spellCheck={false} required={!field.optional} disabled={working}
               value={values[field.key] ?? ""} onChange={event => edit(field.key, event.target.value)} /> :
               field.kind === "select" ? <select disabled={working} value={values[field.key]} onChange={event => edit(field.key, event.target.value)}>
                 {field.choices?.map(value => <option key={value}>{value}</option>)}
@@ -251,6 +296,10 @@ export function UtilityPage({ id }: { id: string }) {
         <div className="workbench-panel-head">
           <h2>Result</h2>
           <div className="workbench-actions">
+            {tree && <>
+              <button className="btn sm" type="button" aria-pressed={resultView === "text"} onClick={() => setResultView("text")}>Text</button>
+              <button className="btn sm" type="button" aria-pressed={resultView === "tree"} onClick={() => setResultView("tree")}>JSON tree</button>
+            </>}
             <button className="btn sm" type="button" disabled={stale || working || output === undefined} onClick={() => void copy()}><Copy size={15} aria-hidden="true" /> Copy</button>
             <button className="btn sm" type="button" disabled={stale || working || output === undefined}
               onClick={() => output !== undefined && saveFile(`${id}.${extension}`, mime + ";charset=utf-8", output)}><ArrowDownToLine size={15} aria-hidden="true" /> Download</button>
@@ -259,7 +308,7 @@ export function UtilityPage({ id }: { id: string }) {
         {stale && <p className="sub">Run with the updated inputs to refresh this result.</p>}
         {!!colorValues.length && <div className="workbench-swatches">{colorValues.map((value, i) =>
           <div key={i}><span style={{ backgroundColor: value }} /><code>{value}</code></div>)}</div>}
-        {output !== undefined ? <textarea className="workbench-output" aria-label="Result text" spellCheck={false} readOnly value={output} />
+        {tree && resultView === "tree" ? <UtilityResultTree key={output} value={tree} /> : output !== undefined ? <textarea className="workbench-output" aria-label="Result text" spellCheck={false} readOnly value={output} />
           : <div className="workbench-empty">Run the tool to see its result.</div>}
       </section>
     </div>

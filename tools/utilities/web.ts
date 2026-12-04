@@ -66,7 +66,11 @@ export const webTools = [
   }),
   single("query-to-json", "Query string to JSON", "Decode form-style query parameters and keep repeated names as arrays.", textInput("?tag=cs&tag=lab&name=Ada+Lovelace", "Query string"), value => {
     const grouped = new Map<string, string[]>();
-    for (const [key, item] of new URLSearchParams(value.trim())) grouped.set(key, [...grouped.get(key) ?? [], item]);
+    for (const [key, item] of new URLSearchParams(value.trim())) {
+      const values = grouped.get(key);
+      if (values) values.push(item);
+      else grouped.set(key, [item]);
+    }
     return pretty(Object.fromEntries(grouped));
   }),
   utility("resolve-url", "Relative URL resolver", "Resolve a relative path against a base URL like a browser.", [field("base", "Base URL", "https://example.com/course/week/"), field("path", "Relative path", "../notes?q=math")], ({ base, path }) => httpUrl(new URL(path, httpUrl(base)).href).href),
@@ -81,13 +85,15 @@ export const webTools = [
       const match = /^([!#$%&'*+.^_`|~\da-z-]+):[ \t]*(.*)$/i.exec(line);
       if (!match) fail("Expected one Header-Name: value pair per line.");
       const key = match[1].toLowerCase();
-      headers.set(key, [...headers.get(key) ?? [], match[2].trim()]);
+      const values = headers.get(key);
+      if (values) values.push(match[2].trim());
+      else headers.set(key, [match[2].trim()]);
     }
     return pretty(Object.fromEntries(headers));
   }),
   single("mime-lookup", "MIME type lookup", "Find the common media type for a filename or extension.", field("input", "Filename or extension", "report.pdf"), name => {
     const ext = name.trim().toLowerCase().split(".").at(-1)!;
-    return typeMap[ext] ?? "application/octet-stream";
+    return Object.hasOwn(typeMap, ext) ? typeMap[ext] : "application/octet-stream";
   }),
   single("ip-inspect", "IP address inspector", "Identify IPv4 or IPv6, normalize it, and show its address range.", field("input", "IP address", "2001:0db8:0000::17"), value => {
     const ip = parseIp(value);
@@ -110,9 +116,10 @@ export const webTools = [
     const ip = parseIp(address);
     if (width === undefined || extra.length) fail("Enter network address/prefix.");
     const bits = integer(width, 0, target.kind() === "ipv4" ? 32 : 128);
+    const networkBytes = target.toByteArray();
     const isMember = ip.kind() === target.kind() && ip.toByteArray().every((byte, i) => {
       const active = Math.min(8, Math.max(0, bits - i * 8));
-      return byte >> (8 - active) === target.toByteArray()[i] >> (8 - active);
+      return byte >> (8 - active) === networkBytes[i] >> (8 - active);
     });
     return pretty({ network, address: ip.toString(), isMember });
   }),
