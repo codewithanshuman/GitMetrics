@@ -64,12 +64,16 @@ export function parseRepo(v: string): RepoSpec | null {
 
 export type Route =
   | { kind: "home" } | { kind: "repo"; spec: RepoSpec; tab: string } | { kind: "vs"; list: string[] } | { kind: "user"; user: string }
+  | { kind: "wrap"; login?: string; year?: number }
   | { kind: "pr"; o: string; n: string; num: string } | { kind: "utility"; id: string } | { kind: "tools"; tool?: Exclude<ToolId, "review"> } | { kind: "review"; repository?: string } | { kind: "local" } | { kind: "arena" } | { kind: "player"; login: string };
 
 export function readHash(): Route {
   let h: string;
   try { h = decodeURIComponent(location.hash.slice(1)); } catch { return { kind: "home" }; }
   if (!h) return { kind: "home" };
+  if (h === "wrap") return { kind: "wrap" };
+  const wrap = /^wrap\/(\d{4})\/([a-z\d-]+)$/i.exec(h);
+  if (wrap) return { kind: "wrap", year: Number(wrap[1]), login: wrap[2] };
   const utility = /^tools\/util\/([a-z0-9-]+)$/.exec(h);
   if (utility) return { kind: "utility", id: utility[1] };
   if (h === "tools/review") return { kind: "review" };

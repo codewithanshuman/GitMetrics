@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../app/App";
 import { errorText, isLimit } from "../app/analysis";
+import { latestWrapYear } from "../core/wrap/summary";
 import { profileData } from "../core/github";
 import type { ProfileData } from "../core/types";
 import { compact, date, fmt, pct } from "../lib/util";
@@ -24,7 +25,9 @@ export function ProfilePage({ user }: { user: string }) {
   const yearly: Record<string, number> = {}; own.forEach(r => { const y = r.created_at.slice(0, 4); yearly[y] = (yearly[y] || 0) + 1; });
   const fresh = own.filter(r => (Date.now() - new Date(r.pushed_at).getTime()) / 864e5 < 90).length;
   return <div className="page">
-    <header className="head"><img src={`${info.avatar_url}&s=104`} alt="" width="52" height="52" /><div><h1><a href={info.html_url} target="_blank" rel="noopener">{info.name || info.login}</a></h1>{info.bio && <p>{info.bio}</p>}<div className="meta"><span className="mono">@{info.login}</span><span>{info.type === "Organization" ? "Organization" : "User"}</span>{info.location && <span>{info.location}</span>}<span>Joined {date(info.created_at)}</span></div></div></header>
+    <header className="head"><img src={`${info.avatar_url}&s=104`} alt="" width="52" height="52" /><div><h1><a href={info.html_url} target="_blank" rel="noopener">{info.name || info.login}</a></h1>{info.bio && <p>{info.bio}</p>}<div className="meta"><span className="mono">@{info.login}</span><span>{info.type === "Organization" ? "Organization" : "User"}</span>{info.location && <span>{info.location}</span>}<span>Joined {date(info.created_at)}</span></div></div>
+      {info.type !== "Organization" && <div className="headact"><a className="btn" href={`#wrap/${latestWrapYear()}/${encodeURIComponent(info.login)}`}>GitHub Wrap</a></div>}
+    </header>
     <dl className="tiles">
       <Tile k="Stars" v={compact(sum("stargazers_count"))} sub="across original repositories" />
       <Tile k="Repositories" v={fmt(info.public_repos)} sub={`${fmt(own.length)} original of the ${fmt(repos.length)} loaded`} />

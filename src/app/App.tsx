@@ -21,6 +21,7 @@ import { PixelIcon } from "../ui/parts";
 
 const ToolsPage = lazy(() => import("../pages/ToolsPage").then(module => ({ default: module.ToolsPage })));
 const UtilityPage = lazy(() => import("../pages/Toolbox").then(module => ({ default: module.UtilityPage })));
+const WrapPage = lazy(() => import("../pages/WrapPage").then(module => ({ default: module.WrapPage })));
 const ReviewPage = lazy(() => import("../pages/ReviewPage").then(module => ({ default: module.ReviewPage })));
 
 export interface Auth { configured: boolean; session: Session | null; me: PlayerRow | null; syncing: boolean; error: string; signIn: () => void; signOut: () => void; sync: (force?: boolean) => void; leave: () => void }
@@ -109,7 +110,7 @@ function Palette({ open, setOpen, current }: { open: boolean; setOpen: (o: boole
       {recents().length > 0 && <Command.Group heading="Recent">{recents().map(r => <Command.Item key={r.name} value={"recent " + r.name} onSelect={() => run(() => go(r.name))}>{r.name}</Command.Item>)}</Command.Group>}
       {current && <Command.Group heading="Report">{TABS.filter(([k]) => !current.local || ["overview", "code", "arch", "risk"].includes(k)).map(([k, l]) => <Command.Item key={k} value={"go to " + l} onSelect={() => run(() => setTab(k))}>{l}</Command.Item>)}
         {S && <><Command.Item value="copy markdown report" onSelect={() => run(() => navigator.clipboard.writeText(mdReport(current, S)))}>Copy Markdown report</Command.Item><Command.Item value="download share image" onSelect={() => run(() => exportAs("png", current, S))}>Download share image</Command.Item></>}</Command.Group>}
-      <Command.Group heading="App"><Command.Item value="developer tools hub" onSelect={() => run(() => { location.hash = "tools"; })}>Open developer tools</Command.Item><Command.Item value="go home start" onSelect={() => run(home)}>Go to start</Command.Item><Command.Item value="leaderboard arena ranking" onSelect={() => run(() => { location.hash = "arena"; })}>Open the leaderboard</Command.Item><Command.Item value="switch theme dark light" onSelect={() => run(toggleTheme)}>Switch theme</Command.Item><Command.Item value="open settings token" onSelect={() => run(openSettings)}>Open settings</Command.Item></Command.Group>
+      <Command.Group heading="App"><Command.Item value="github wrap annual recap year review" onSelect={() => run(() => { location.hash = "wrap"; })}>Open GitHub Wrap</Command.Item><Command.Item value="developer tools hub" onSelect={() => run(() => { location.hash = "tools"; })}>Open developer tools</Command.Item><Command.Item value="go home start" onSelect={() => run(home)}>Go to start</Command.Item><Command.Item value="leaderboard arena ranking" onSelect={() => run(() => { location.hash = "arena"; })}>Open the leaderboard</Command.Item><Command.Item value="switch theme dark light" onSelect={() => run(toggleTheme)}>Switch theme</Command.Item><Command.Item value="open settings token" onSelect={() => run(openSettings)}>Open settings</Command.Item></Command.Group>
       <Command.Group heading="Developer tools">{Object.entries(toolCatalog).map(([id, tool]) =>
         <Command.Item key={id} value={tool.title + " " + tool.keywords} onSelect={() => run(() => { location.hash = "tools/" + id; })}>{tool.title}</Command.Item>
       )}</Command.Group>
@@ -156,7 +157,7 @@ export function App() {
     auth, token: apiToken, vendor, go, home, openSettings: () => setSettings(true), setCurrent, setTab: t => tabSetter.current(t), analyzeLocal, theme, toggleTheme: () => setTheme(t => t === "dark" ? "light" : "dark")
   }), [auth, apiToken, vendor, go, home, analyzeLocal, theme]);
 
-  const pageKey = route.kind === "repo" ? `repo:${route.spec.o}/${route.spec.n}@${route.spec.ref}` : route.kind === "vs" ? "vs:" + route.list.join() : route.kind === "user" ? "u:" + route.user : route.kind === "player" ? "p:" + route.login : route.kind === "pr" ? `pr:${route.o}/${route.n}/${route.num}` : route.kind === "review" ? "review:" + (route.repository ?? "") : route.kind === "utility" ? "utility:" + route.id : route.kind === "tools" ? "tools:" + (route.tool ?? "") : route.kind;
+  const pageKey = route.kind === "repo" ? `repo:${route.spec.o}/${route.spec.n}@${route.spec.ref}` : route.kind === "vs" ? "vs:" + route.list.join() : route.kind === "user" ? "u:" + route.user : route.kind === "player" ? "p:" + route.login : route.kind === "pr" ? `pr:${route.o}/${route.n}/${route.num}` : route.kind === "review" ? "review:" + (route.repository ?? "") : route.kind === "wrap" ? `wrap:${route.year ?? ""}/${route.login ?? ""}` : route.kind === "utility" ? "utility:" + route.id : route.kind === "tools" ? "tools:" + (route.tool ?? "") : route.kind;
   let page: ReactNode;
   if (route.kind === "arena") page = <ArenaPage />;
   else if (route.kind === "player") page = <PlayerPage login={route.login} />;
@@ -165,6 +166,7 @@ export function App() {
   else if (route.kind === "user") page = <ProfilePage user={route.user} />;
   else if (route.kind === "utility") page = <UtilityPage id={route.id} />;
   else if (route.kind === "tools") page = <ToolsPage tool={route.tool} />;
+  else if (route.kind === "wrap") page = <WrapPage initialLogin={route.login} initialYear={route.year} />;
   else if (route.kind === "review") page = <ReviewPage initialRepository={route.repository} />;
   else if (route.kind === "pr") page = <PrPage o={route.o} n={route.n} num={route.num} />;
   else if (route.kind === "local") page = localError ? <Failure msg={localError} /> : local ? <RepoPage local={local} initialTab="overview" tabRef={tabSetter} /> : <Loading title={localJob?.name || "Local files"} steps={[["count", "Counting lines"]]} state={steps} onCancel={home} />;
@@ -179,6 +181,7 @@ export function App() {
         <span>Analyze a repo or run a command</span><kbd>Ctrl K</kbd>
       </button>
       {rate.remaining != null && <div className={"quota" + (low ? " low" : "")} title={`GitHub API requests left this hour: ${rate.remaining} of ${rate.limit}`}><i><b style={{ width: `${rate.remaining / (rate.limit || 60) * 100}%` }} /></i><span>API {fmt(rate.remaining)}/{fmt(rate.limit)}</span></div>}
+      <a className="btn sm" href="#wrap" aria-label="GitHub Wrap" aria-current={route.kind === "wrap" ? "page" : undefined}>Wrap</a>
       <a className="btn sm" href="#tools" aria-current={route.kind === "tools" && !route.tool ? "page" : undefined}>Tools</a>
       <a className={"btn sm trophy" + (route.kind === "arena" ? " on" : "")} href="#arena" aria-label="Leaderboard"><PixelIcon name="trophy" size={18} /><span>Leaderboard</span></a>
       {auth.configured && (auth.me ? <a className="me" href={`#player/${auth.me.login}`} title={`${auth.me.login}, level ${auth.me.level}`}><img src={auth.me.avatar} alt="" width="26" height="26" /><Level level={auth.me.level} small /></a>

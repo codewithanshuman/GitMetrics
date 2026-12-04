@@ -138,3 +138,16 @@ source changes with no traced tests. The tool reports tests without executing
 them. Its static analysis can miss behavior changes, path aliases, computed
 imports, and runtime dependencies. Treat the report as review evidence and use
 the repository's type checker and test runner for verification.
+
+## GitHub Wrap
+
+Open **Wrap** or visit `/#wrap` for a year-end recap. The current year's Wrap
+opens December 1 UTC and updates through December 31. Past years remain
+available. Enter a GitHub username or use the Wrap link on a profile.
+
+Public mode uses indexed public commits, pull requests, issues, and newly
+created public repositories. It can show a daily rhythm when GitHub returns
+all records. Connect a GitHub token in Settings and choose **Contribution
+calendar** for GitHub’s calendar totals, streaks, reviews, and the prior year's
+comparison. A Wrap link opens public activity. Downloading a PNG saves the
+numbers from the mode currently displayed.
