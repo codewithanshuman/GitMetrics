@@ -60,6 +60,7 @@ describe("GitHub Wrap", () => {
   it("reads connected calendar, prior window, and public repo highlights from GitHub", async () => {
     const fetch = vi.fn((_url: string, options: RequestInit) => {
       const body = JSON.parse(String(options.body));
+      if (body.query.includes("PublicWrapPulls")) return json({ data: { search: { nodes: [], pageInfo: { hasNextPage: false } } } });
       expect(body.variables).toEqual({
         login: "ada", from: "2026-01-01T00:00:00.000Z", to: "2026-12-04T08:30:00.000Z",
         prevFrom: "2025-01-01T00:00:00.000Z", prevTo: "2025-12-04T08:30:00.000Z",
@@ -78,8 +79,8 @@ describe("GitHub Wrap", () => {
               { date: "2026-01-02", contributionCount: 8 },
             ] }] },
             commitContributionsByRepository: [
-              { repository: { nameWithOwner: "ada/lab", url: repo.html_url, isPrivate: false, primaryLanguage: { name: "TypeScript" } }, contributions: { totalCount: 3 } },
-              { repository: { nameWithOwner: "ada/private", url: "", isPrivate: true, primaryLanguage: null }, contributions: { totalCount: 2 } },
+              { repository: { nameWithOwner: "ada/lab", url: repo.html_url, visibility: "PUBLIC", primaryLanguage: { name: "TypeScript" } }, contributions: { totalCount: 3 } },
+              { repository: { nameWithOwner: "ada/private", url: "", visibility: "PRIVATE", primaryLanguage: null }, contributions: { totalCount: 2 } },
             ],
           },
         } },

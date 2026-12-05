@@ -145,9 +145,21 @@ Open **Wrap** or visit `/#wrap` for a year-end recap. The current year's Wrap
 opens December 1 UTC and updates through December 31. Past years remain
 available. Enter a GitHub username or use the Wrap link on a profile.
 
-Public mode uses indexed public commits, pull requests, issues, and newly
-created public repositories. It can show a daily rhythm when GitHub returns
-all records. Connect a GitHub token in Settings and choose **Contribution
-calendar** for GitHub’s calendar totals, streaks, reviews, and the prior year's
-comparison. A Wrap link opens public activity. Downloading a PNG saves the
-numbers from the mode currently displayed.
+In **Momentum**, select a quarter or month to find your busiest seven days and
+longest streak. **Collaboration** links to the public pull requests behind
+your highlights and shows median time to merge for the displayed sample.
+**Projects** ranks the repositories where you were active. **Year over year**
+compares monthly contributions and active days through the same calendar date.
+
+Public mode starts with indexed commits, pull requests and issues. For busy
+accounts with incomplete event dates, rhythm and momentum use the GitHub
+public profile calendar when available. This calendar can include anonymous
+private contribution counts shared by its owner. The public calendar endpoint
+runs on Vercel and in local Vite dev and preview servers. Static-only hosting
+can still use public search and connected calendars.
+
+Select **Contribution calendar** to use the GitHub token from Settings for
+calendar totals, reviews, and last year's comparison. Private repository names
+are excluded from project and pull request highlights. The share chapter
+exports a square or story-size PNG from the displayed data. Shared links
+always open the public recap for the selected username and year.

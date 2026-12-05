@@ -1,0 +1,25 @@
+.comparison-switch { display: inline-flex; flex-wrap: wrap; padding: 3px; margin: 22px 0; gap: 3px; border: 1px solid var(--wrap-line); border-radius: 7px; }
+.comparison-switch button { background: transparent; color: var(--wrap-muted); border: 0; border-radius: 4px; padding: 8px 12px; cursor:pointer; }
+.comparison-switch button[aria-pressed="true"] { color: var(--wrap-deep); background: var(--wrap-green); }
+.comparison-main { display: grid; grid-template-columns: minmax(150px, .6fr) minmax(0, 1.7fr); gap: clamp(16px, 4vw, 52px); align-items: center; }
+.comparison-summary { display: grid; gap: 8px; overflow-wrap:anywhere; }
+.comparison-summary small, .comparison-legend { color: var(--wrap-muted); font: 600 12px/1.4 var(--mono); }
+.comparison-summary > strong { color: var(--wrap-green); font: 720 clamp(38px, 6vw, 84px)/1 var(--sans); letter-spacing: -.055em; }
+.comparison-summary p, .comparison-reading, .comparison-footnote { font-size: 13px; }
+.comparison-legend { display: flex; justify-content: end; gap: 16px; }
+.comparison-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.comparison-legend span::before { content: ""; width: 9px; height: 9px; border-radius: 2px; background: #78adb1; }
+.comparison-legend span:last-child::before { background: var(--wrap-green); }
+.comparison-bars { display: grid; grid-template-columns: repeat(12, minmax(0,1fr)); gap: 2px; }
+.comparison-bars button { min-width: 0; display: grid; align-content: end; gap: 5px; border: 0; border-bottom: 2px solid transparent; color: var(--wrap-muted); padding: 4px 2px; background: transparent; cursor: pointer; }
+.comparison-bars button[aria-pressed="true"] { background: #bfdca412; border-bottom-color: var(--wrap-green); color: var(--wrap-green); }
+.comparison-bar-pair { display: flex; justify-content: center; align-items: end; gap: 2px; height: 100px; border-bottom: 1px solid var(--wrap-line); }
+.comparison-bar-pair i { width: min(32%, 14px); background: #78adb1; border-radius: 3px 3px 0 0; }
+.comparison-bar-pair i + i { background: var(--wrap-green); }
+.comparison-bars small { font: 10px/1.4 var(--mono); }
+.comparison-reading, .comparison-footnote { margin-top: 12px; }
+.wrap-comparison .comparison-footnote { border-top: 1px solid var(--wrap-line); padding-top: 12px; margin-top: 22px; }
+.comparison-message { padding: 24px 0; display: grid; justify-items: start; gap: 12px; }
+.comparison-message .wrap-spinner { vertical-align: middle; margin-right: 6px; }
+@media(max-width: 640px) { .comparison-main { grid-template-columns: 1fr; } }
+@media(max-width: 400px) { .comparison-bars small { font-size: 9px; } .comparison-bars { gap: 0; } }
